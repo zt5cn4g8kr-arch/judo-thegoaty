@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Judo Master — Le dojo des champions</title>
+<style>
+:root{--ink:#17243a;--red:#d94b43;--gold:#f2c14e;--cream:#fff8e9;--blue:#276b91}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(135deg,#102b40,#234f60);font-family:system-ui,Segoe UI,sans-serif;color:var(--ink);min-height:100vh;display:grid;place-items:center;padding:16px}
+.game{width:min(980px,100%);background:var(--cream);border:5px solid #e8c98c;border-radius:22px;overflow:hidden;box-shadow:0 20px 60px #06172499}
+header{padding:16px 22px;background:#18384b;color:white;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(22px,4vw,34px);margin:0;letter-spacing:1px}
+header small{color:#d9e8ed}
+.hud{display:flex;gap:10px;flex-wrap:wrap;padding:12px 18px;background:#f4e7ca}
+.pill{background:white;border-radius:999px;padding:7px 12px;font-weight:700;font-size:14px}
+.arena{position:relative;padding:14px;background:#e8d2a7}
+canvas{display:block;width:100%;height:auto;background:#d8b987;border:4px solid #77583b;border-radius:12px;touch-action:none}
+.overlay{position:absolute;inset:14px;display:grid;place-items:center;background:#102b40bb;border-radius:12px;padding:18px}
+.panel{max-width:440px;background:#fff8e9;border:3px solid #e8c98c;border-radius:18px;padding:22px;text-align:center;box-shadow:0 12px 30px #0005}
+.panel h2{margin:0 0 8px;font-size:28px}.panel p{line-height:1.45}
+button{border:0;border-radius:12px;background:var(--red);color:white;font-weight:800;padding:12px 18px;font-size:15px;cursor:pointer;box-shadow:0 4px 0 #9e332d}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #9e332d}
+button.secondary{background:#276b91;box-shadow:0 4px 0 #17465f}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px 18px}
+.controlbox{background:#fff;border:2px solid #ead8b8;border-radius:14px;padding:12px}
+.controlbox b{display:block;margin-bottom:6px}
+.keys{display:flex;gap:6px;flex-wrap:wrap}
+kbd{background:#edf1f3;border:1px solid #c5d0d5;border-radius:6px;padding:3px 8px;font-weight:800}
+.message{padding:0 18px 16px;font-weight:700;min-height:42px}
+.mobile{display:none;gap:8px;justify-content:center;flex-wrap:wrap;padding:0 18px 16px}
+.mobile button{min-width:64px}
+footer{padding:12px 18px;background:#18384b;color:#d9e8ed;font-size:12px;text-align:center}
+@media(max-width:650px){.controls{grid-template-columns:1fr}.mobile{display:flex}.arena{padding:8px}.overlay{inset:8px}.panel{padding:16px}.panel h2{font-size:23px}}
+</style>
+</head>
+<body>
+<main class="game">
+<header><div><h1>🥋 JUDO MASTER</h1><small>Le dojo des champions</small></div><div>🏆 <b id="rank">Ceinture blanche</b></div></header>
+<section class="hud">
+ <span class="pill">❤️ Énergie : <span id="hp">100</span></span>
+ <span class="pill">⭐ XP : <span id="xp">0</span></span>
+ <span class="pill">🥇 Victoires : <span id="wins">0</span></span>
+ <span class="pill">🔐 Secrets : <span id="secrets">0/3</span></span>
+ <span class="pill">Niveau : <span id="level">1</span></span>
+</section>
+<div class="arena">
+<canvas id="c" width="900" height="480" aria-label="Arène de judo"></canvas>
+<div class="overlay" id="start">
+ <div class="panel"><h2>Bienvenue au dojo !</h2><p>Deviens champion en remportant les combats. Approche-toi de ton adversaire et utilise une technique au bon moment.</p><p><b>Astuce :</b> explore le dojo… certains secrets sont bien cachés 👀</p><button id="play">Commencer le jeu</button></div>
+</div>
+<div class="overlay" id="end" style="display:none">
+ <div class="panel"><h2 id="endTitle">Combat terminé !</h2><p id="endText"></p><button id="next">Continuer</button> <button class="secondary" id="again">Recommencer</button></div>
+</div>
+</div>
+<div class="controls">
+ <div class="controlbox"><b>Déplacement</b><div class="keys"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> ou <kbd>W A S D</kbd></div></div>
+ <div class="controlbox"><b>Techniques</b><div class="keys"><kbd>Espace</kbd> Projection · <kbd>J</kbd> Immobilisation · <kbd>Shift</kbd> Esquive</div></div>
+</div>
+<div class="mobile">
+ <button class="secondary" data-key="ArrowLeft">◀</button><button class="secondary" data-key="ArrowUp">▲</button><button class="secondary" data-key="ArrowDown">▼</button><button class="secondary" data-key="ArrowRight">▶</button><button data-key=" ">PROJETER</button><button data-key="j">IMMOBILISER</button>
+</div>
+<div class="message" id="msg">Prêt à monter sur le tatami ?</div>
+<footer>Jeu fictif et non violent : les combats sont représentés comme des défis sportifs. Bonne chance, judoka !</footer>
+</main>
+<script>
+(()=>{
+const canvas=document.getElementById('c'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let player,enemy,keys={},active=false,level=1,xp=0,wins=0,hp=100,secrets=new Set(),cool=0,enemyCool=0,roundDone=false,combo='',comboTimer=0,flash=0;
+let codeBuffer='',codeTimer=0,specialMode='',specialStage='';
+const names=['Le débutant','Le rapide','Le gardien du dojo','Le maître mystère','Le champion secret'];
+function resetPositions(){player={x:210,y:280,w:48,h:78,face:1};enemy={x:680,y:280,w:48,h:78,face:-1,stun:0,energy:100};}
+function updateHud(){$('hp').textContent=hp;$('xp').textContent=xp;$('wins').textContent=wins;$('secrets').textContent=secrets.size+'/6';$('level').textContent=level;$('rank').textContent=xp>=500?'Ceinture noire':xp>=250?'Ceinture marron':xp>=120?'Ceinture verte':'Ceinture blanche';}
+function message(t){$('msg').textContent=t;}
+function start(){level=1;xp=0;wins=0;hp=100;secrets.clear();specialMode='';specialStage='';codeBuffer='';roundDone=false;resetPositions();$('start').style.display='none';$('end').style.display='none';active=true;message('Combat 1 : approche-toi et tente une projection !');updateHud();}
+function unlockSecret(id,label,points=50){if(secrets.has(id))return;secrets.add(id);xp+=points;message('🔐 SECRET débloqué : '+label+' ! +'+points+' XP');updateHud();}
+function beginDerby(){if(specialMode)return;specialMode='derby';specialStage='derby';level=1;hp=100;resetPositions();enemy.energy=150;roundDone=false;active=true;$('end').style.display='none';message('🔴⚪ DERBY DÉBLOQUÉ ! Tu joues Lille contre Lens. Gagne pour affronter Giroud !');updateHud();}
+function beginBoss(wonDerby){specialStage='boss';enemy={x:680,y:280,w:48,h:78,face:-1,stun:0,energy:wonDerby?145:125};player={x:210,y:280,w:48,h:78,face:1};hp=100;roundDone=false;active=true;$('end').style.display='none';message(wonDerby?'🔥 Victoire contre Lens ! Giroud entre dans l’arène !':'😈 Défaite contre Lens… Thauvin veut maintenant t’affronter !');}
+function finishSpecial(won){active=false;roundDone=true;$('endTitle').textContent=won?'🏆 DÉFI SPÉCIAL RÉUSSI !':'Fin du défi spécial';$('endText').textContent=won?'Tu as remporté le combat contre '+(specialStage==='boss'?(specialBoss||'ton rival'):'Lens')+' ! Bien joué !':'Le défi est terminé. Tu peux retenter ta chance.';$('next').style.display='none';$('end').style.display='grid';}
+let specialBoss='';
+function drawMat(){ctx.fillStyle='#d9c092';ctx.fillRect(0,0,900,480);ctx.fillStyle='#c9a978';ctx.fillRect(40,35,820,410);ctx.strokeStyle='#f8e9c9';ctx.lineWidth=5;ctx.strokeRect(70,65,760,350);ctx.beginPath();ctx.arc(450,240,92,0,Math.PI*2);ctx.stroke();ctx.fillStyle='#8c6844';ctx.font='bold 20px system-ui';ctx.textAlign='center';ctx.fillText('DOJO • RESPECT • COURAGE',450,28);for(let x=95;x<820;x+=70){ctx.strokeStyle='#b38d5e';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,70);ctx.lineTo(x,410);ctx.stroke();}}
+function judoka(p,color,belt,label){ctx.save();ctx.translate(p.x,p.y);ctx.fillStyle='#0002';ctx.beginPath();ctx.ellipse(0,37,35,10,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#e7b98e';ctx.beginPath();ctx.arc(0,-37,17,0,Math.PI*2);ctx.fill();ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(-23,-19,46,53,8);ctx.fill();ctx.strokeStyle='#c6c6c6';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-2,-18);ctx.lineTo(0,31);ctx.moveTo(-17,-12);ctx.lineTo(0,8);ctx.lineTo(17,-12);ctx.stroke();ctx.fillStyle=belt;ctx.fillRect(-24,4,48,7);ctx.fillStyle='#263445';ctx.fillRect(-18,32,13,16);ctx.fillRect(5,32,13,16);ctx.fillStyle='#fff';ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.fillText(label,0,-61);ctx.restore();}
+function draw(){drawMat();
+let playerColor=specialStage==='derby'?'#d71920':'#f8f8f4';
+let enemyColor=specialStage==='derby'?'#f4c542':(specialStage==='boss'?'#252b38':(level>=4?'#252b38':'#dc554b'));
+let enemyLabel=specialStage==='derby'?'LENS':(specialStage==='boss'?specialBoss:names[Math.min(level-1,4)]);
+judoka(player,playerColor,specialStage==='derby'?'#fff':'#fff',specialStage==='derby'?'LILLE':'TOI');
+judoka(enemy,enemyColor,specialStage==='boss'?'#e7c84c':(level>=4?'#e7c84c':'#222'),enemyLabel);if(cool>0){ctx.strokeStyle='#f7d15c';ctx.lineWidth=6;ctx.beginPath();ctx.arc(player.x,player.y-5,43,0,Math.PI*2);ctx.stroke();}if(enemy.stun>0){ctx.fillStyle='#fff';ctx.font='bold 24px system-ui';ctx.fillText('✦ ✦',enemy.x,enemy.y-80);}if(flash>0){ctx.fillStyle='#fff9';ctx.fillRect(0,0,900,480);flash--;}}
+function distance(){return Math.hypot(player.x-enemy.x,player.y-enemy.y);}
+function attack(type){if(!active||roundDone||cool>0)return;if(distance()>112){message('Rapproche-toi un peu de ton adversaire !');return;}cool=32;if(type==='throw'){enemy.stun=85;enemy.energy-=35;xp+=15;message('Excellent ! Belle projection contrôlée : +15 XP');flash=3;}else{enemy.stun=110;enemy.energy-=22;xp+=10;message('Immobilisation réussie : +10 XP');}if(enemy.energy<=0)winRound();updateHud();}
+function winRound(){if(roundDone)return;roundDone=true;wins++;xp+=45;hp=Math.min(100,hp+12);updateHud();
+if(specialStage==='derby'){beginBoss(true);specialBoss='Giroud';return;}
+if(specialStage==='boss'){finishSpecial(true);return;}
+active=false;$('endTitle').textContent='🏆 Victoire !';$('endText').textContent='Tu as remporté le combat contre '+names[Math.min(level-1,4)]+'. Tu gagnes 45 XP et récupères un peu d’énergie.';$('next').style.display='inline-block';$('end').style.display='grid';}
+function loseRound(){if(roundDone)return;roundDone=true;
+if(specialStage==='derby'){beginBoss(false);specialBoss='Thauvin';return;}
+if(specialStage==='boss'){finishSpecial(false);return;}
+active=false;$('endTitle').textContent='Fin du combat';$('endText').textContent='Ton énergie est épuisée. Reprends ton souffle et retente ta chance !';$('next').style.display='none';$('end').style.display='grid';}
+function next(){if(specialMode)return;level++;if(level>5){$('endTitle').textContent='🌟 CHAMPION DU DOJO !';$('endText').textContent='Tu as terminé les 5 niveaux ! XP : '+xp+'. Secrets découverts : '+secrets.size+'/3. Le dojo te réserve peut-être encore une surprise…';$('next').style.display='none';$('end').style.display='grid';return;}resetPositions();enemy.energy=100+(level-1)*12;roundDone=false;active=true;$('end').style.display='none';message('Niveau '+level+' : '+names[level-1]+' entre sur le tatami !');updateHud();}
+function step(){if(!active)return;let speed=3.2;if(keys.ArrowLeft||keys.a)player.x-=speed;if(keys.ArrowRight||keys.d)player.x+=speed;if(keys.ArrowUp||keys.w)player.y-=speed;if(keys.ArrowDown||keys.s)player.y+=speed;player.x=Math.max(100,Math.min(800,player.x));player.y=Math.max(150,Math.min(365,player.y));player.face=enemy.x>player.x?1:-1;
+if(enemy.stun>0)enemy.stun--;else{let dx=player.x-enemy.x,dy=player.y-enemy.y,d=Math.hypot(dx,dy)||1;enemy.x+=dx/d*(1.15+level*.18);enemy.y+=dy/d*(.8+level*.1);if(d<65&&enemyCool<=0){hp-=5;enemyCool=65;message('Ton adversaire marque un point ! Essaie d’esquiver.');updateHud();if(hp<=0)loseRound();}}
+if(cool>0)cool--;if(enemyCool>0)enemyCool--;if(comboTimer>0)comboTimer--;else combo='';if(codeTimer>0)codeTimer--;else codeBuffer='';
+// secrets: walk to the corner lantern, then press E; combo J-U-D-O; reach 500 XP
+if(player.x<145&&player.y<185&&!secrets.has('lantern'))message('Une vieille lanterne semble cacher quelque chose… Appuie sur E !');
+}
+function frame(){ctx.clearRect(0,0,900,480);if(active)step();draw();requestAnimationFrame(frame);}
+document.addEventListener('keydown',e=>{let k=e.key.length===1?e.key.toLowerCase():e.key;keys[k]=true;if([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault();if(e.repeat)return;
+if(e.key===' ')attack('throw');if(k==='j')attack('hold');if(e.key==='Shift'&&active){player.x+=player.face* -48;player.x=Math.max(100,Math.min(800,player.x));message('Esquive !');}
+if(k==='e'&&player&&player.x<145&&player.y<185&&!secrets.has('lantern'))unlockSecret('lantern','la lanterne ancienne',75);
+if('judo'.includes(k)&&k.length===1){combo+=k;comboTimer=100;if(combo.endsWith('judo')&&!secrets.has('combo')){unlockSecret('combo','le code JUDO',100);combo='';}}
+if(k.length===1||k==='-'){codeBuffer=(codeBuffer+k).slice(-20);codeTimer=180;
+if(codeBuffer.endsWith('raphael'))unlockSecret('raphael','Raphaël',60);
+if(codeBuffer.endsWith('roux'))unlockSecret('roux','Roux',60);
+if(codeBuffer.endsWith('losc'))unlockSecret('losc','LOSC',60);
+if(codeBuffer.endsWith('losc-giroud')){beginDerby();codeBuffer='';}
+}
+if(xp>=500&&!secrets.has('master')){secrets.add('master');message('🌟 EASTER EGG : la ceinture du Grand Maître est débloquée !');updateHud();}
+});
+document.addEventListener('keyup',e=>{let k=e.key.length===1?e.key.toLowerCase():e.key;keys[k]=false;});
+document.querySelectorAll('[data-key]').forEach(b=>{const key=b.dataset.key;const down=e=>{e.preventDefault();if(key===' ')attack('throw');else if(key==='j')attack('hold');else keys[key]=true;};const up=()=>{keys[key]=false;};b.addEventListener('pointerdown',down);b.addEventListener('pointerup',up);b.addEventListener('pointerleave',up);});
+$('play').onclick=start;$('next').onclick=next;$('again').onclick=start;
+resetPositions();updateHud();frame();
+})();
+</script>
+</body>
+</html>
